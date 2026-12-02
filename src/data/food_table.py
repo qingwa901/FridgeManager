@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import sqlite3
 
+from common_lib import Base
 
-class FoodTable:
+
+class FoodTable(Base):
     """foods 表：冰箱里的食材。数量为"缺货"的条目就是补货清单。
-    expiry_date 列不允许 NULL，不设保质期时存空字符串。"""
+    expiry_date 列不允许 NULL，不设保质期时存空字符串。location 为放在哪里（如"冷藏上层""药箱"），可以为空。"""
 
     SHORTAGE = "缺货"
-    COLUMNS = ("name", "quantity", "category", "added_date", "expiry_date", "note")
+    COLUMNS = ("name", "quantity", "category", "added_date", "expiry_date", "note", "location")
 
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
@@ -23,10 +25,15 @@ class FoodTable:
                 category    TEXT NOT NULL DEFAULT '其他',
                 added_date  TEXT NOT NULL,
                 expiry_date TEXT NOT NULL,
-                note        TEXT NOT NULL DEFAULT ''
+                note        TEXT NOT NULL DEFAULT '',
+                location    TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(foods)")}
+        if "location" not in cols:   # 旧数据库升级
+            self.conn.execute("ALTER TABLE foods ADD COLUMN location TEXT NOT NULL DEFAULT ''")
+            self.get_logger().info("数据库升级：foods 表新增 location 列")
 
     def list_in_fridge(self) -> list[sqlite3.Row]:
         """冰箱里的食材（不含缺货条目）。"""

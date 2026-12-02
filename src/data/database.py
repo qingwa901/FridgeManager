@@ -38,5 +38,6 @@ class Database(Base):
             s.recipes.create()
             s.seeds.create()
             s.groups.create()
-            s.history.create()   # 放在 foods 之后：第一次建表时要从 foods 导入
+            s.history.create()     # 这两个放在 foods 之后：第一次建表时要从 foods 导入
+            s.locations.create()
         self.get_logger().info("数据库已就绪：%s", self.path)

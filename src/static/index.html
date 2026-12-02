@@ -54,6 +54,13 @@
           <option>调料</option><option>药品</option><option selected>其他</option>
         </select>
       </label>
+      <label>位置
+        <div class="combo">
+          <input name="location" maxlength="30" placeholder="如：冷藏上层、药箱（可不填）" autocomplete="off"
+                 role="combobox" aria-expanded="false" aria-controls="location-combo">
+          <ul id="location-combo" class="combo-list" role="listbox" hidden></ul>
+        </div>
+      </label>
       <label>存入日期<input type="date" name="added_date" required></label>
       <label>保质期至<input type="date" name="expiry_date" required></label>
       <div class="quick">
@@ -69,7 +76,7 @@
     </form>
 
     <div class="toolbar">
-      <input id="food-search" placeholder="搜索食材…">
+      <input id="food-search" placeholder="搜索名称、种类、位置、大类…" title="可以输入大类名（如：菌菇），列出属于这个大类的东西">
       <select id="food-category"><option value="">全部种类</option></select>
       <select id="food-filter">
         <option value="">全部状态</option>
@@ -78,9 +85,10 @@
         <option value="fresh">新鲜</option>
         <option value="none">未设保质期</option>
       </select>
+      <select id="food-location" hidden><option value="">全部位置</option></select>
     </div>
     <table class="card">
-      <thead><tr><th>名称</th><th>数量</th><th>种类</th><th>存入</th><th>到期</th><th>状态</th><th></th></tr></thead>
+      <thead><tr><th>名称</th><th>数量</th><th>种类</th><th>位置</th><th>存入</th><th>到期</th><th>状态</th><th></th></tr></thead>
       <tbody id="food-list"></tbody>
     </table>
   </section>

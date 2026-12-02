@@ -5,6 +5,7 @@ import sqlite3
 from data.food_table import FoodTable
 from data.ingredient_group_table import IngredientGroupTable
 from data.item_history_table import ItemHistoryTable
+from data.location_history_table import LocationHistoryTable
 from data.recipe_table import RecipeTable
 from data.seed_imported_table import SeedImportedTable
 
@@ -19,3 +20,4 @@ class Session:
         self.seeds = SeedImportedTable(conn)
         self.groups = IngredientGroupTable(conn)
         self.history = ItemHistoryTable(conn)
+        self.locations = LocationHistoryTable(conn)

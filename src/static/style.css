@@ -332,7 +332,7 @@ dialog { max-height: 85vh; overflow: auto; }
   .c-name { grid-area: name; font-weight: 600; font-size: 15px; }
   .c-name .note { font-weight: 400; }
   .c-status { grid-area: status; }
-  tr td.c-qty, tr td.c-cat, tr td.c-added, tr td.c-expiry { display: none; }
+  tr td.c-qty, tr td.c-cat, tr td.c-loc, tr td.c-added, tr td.c-expiry { display: none; }
   tr td.c-meta { display: block; grid-area: meta; font-size: 13px; color: var(--muted); }
   td.ops { grid-area: ops; display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
   td.ops button { padding: 6px 12px; font-size: 14px; }
@@ -348,6 +348,7 @@ dialog { max-height: 85vh; overflow: auto; }
   .shop-ops button { flex: 1; }
   #fridge .toolbar { display: grid; grid-template-columns: 1fr 1fr; }
   #fridge .toolbar #food-search { grid-column: 1 / -1; }
+  #fridge .toolbar #food-location { grid-column: 1 / -1; }
   #fridge .toolbar select { max-width: none; width: 100%; }
   .ing-row { grid-template-columns: 1fr 76px; }
   .ing-row .role-seg { grid-column: 1 / -1; width: 100%; }

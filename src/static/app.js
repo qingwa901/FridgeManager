@@ -101,6 +101,9 @@ function setQuantity(q) {
   syncShortage();
 }
 const qtyClass = (q) => q === "见底" ? "qty-low" : q === "很多" ? "qty-many" : "";
+// 冰箱里同名的其他库存：没见底、没过期的才算（用来判断"见底 / 吃完"时要不要提醒补货）
+const otherStock = (f) => foods.filter((o) => o.id !== f.id && o.name === f.name
+  && o.quantity !== "见底" && o.status !== "expired");
 
 // 选了"缺货"：不需要保质期，保存按钮变成"加入补货清单"
 function syncShortage() {
@@ -163,29 +166,51 @@ function renderFoods() {
     <div class="stat expiring" title="食材 3 天内到期；药品 2 个月内到期（在 config.json 里设置）"><b>${counts.expiring}</b>快过期</div>
     <div class="stat fresh"><b>${counts.fresh + counts.none}</b>新鲜</div>`;
   renderCategoryFilter();
+  renderLocationFilter();
 
   const q = $("#food-search").value.trim();
   const cat = $("#food-category").value;
+  const loc = $("#food-location").value;
   const st = $("#food-filter").value;
-  const list = foods.filter((f) => (!q || f.name.includes(q) || f.category.includes(q))
-    && (!cat || f.category === cat) && (!st || f.status === st));
+  // 搜大类名（如"菌菇"，打一部分"菌"也行）：列出属于这个大类的东西（名字和大类里的某个食材完全相同）
+  const groupMembers = new Set(q ? groups.filter((g) => g.name.includes(q)).flatMap((g) => g.expanded) : []);
+  const matchesSearch = (f) => !q || f.name.includes(q) || f.category.includes(q)
+    || (f.location || "").includes(q) || groupMembers.has(f.name);
+  const list = foods.filter((f) => matchesSearch(f) && (!cat || f.category === cat)
+    && (!loc || (loc === NO_LOCATION ? !f.location : f.location === loc)) && (!st || f.status === st));
   $("#food-list").innerHTML = list.length ? list.map((f) => `
     <tr class="${f.status}">
       <td class="c-name">${esc(f.name)}${f.note ? `<span class="note">${esc(f.note)}</span>` : ""}</td>
       <td class="c-qty"><span class="${qtyClass(f.quantity)}">${esc(f.quantity)}</span></td>
       <td class="c-cat">${esc(f.category)}</td>
+      <td class="c-loc">${esc(f.location || "")}</td>
       <td class="c-added">${md(f.added_date)} <small>${storedText(f)}</small></td>
       <td class="c-expiry">${isUrgent(f) ? md(f.expiry_date) : ""}</td>
       <td class="c-status"><span class="badge ${f.status}">${statusLabel(f)}</span></td>
       <td class="c-meta">${[f.quantity ? `<span class="${qtyClass(f.quantity)}">${esc(f.quantity)}</span>` : "",
-        esc(f.category), `存入 ${md(f.added_date)}（${storedText(f)}）`,
+        esc(f.category), f.location ? `📍${esc(f.location)}` : "", `存入 ${md(f.added_date)}（${storedText(f)}）`,
         isUrgent(f) ? `<span class="due">到期 ${md(f.expiry_date)}</span>` : ""].filter(Boolean).join(" · ")}</td>
       <td class="ops"><button data-edit="${f.id}">编辑</button>${f.quantity === "见底" ? ""
         : `<button data-low="${f.id}" title="数量改为见底，补货清单页会提醒">见底</button>`}<button
-        data-eaten="${f.id}" title="从冰箱移除，并加入补货清单">吃完</button><button
+        data-eaten="${f.id}" title="从冰箱移除；冰箱里没有同名的其他库存时加入补货清单">吃完</button><button
         data-del="${f.id}" class="danger" title="直接删除，不加入补货清单">删除</button></td>
     </tr>`).join("")
-    : `<tr><td colspan="7" class="empty">${foods.length ? "没有匹配的食材" : "冰箱空空如也，先添加一些食材吧"}</td></tr>`;
+    : `<tr><td colspan="8" class="empty">${foods.length ? "没有匹配的食材" : "冰箱空空如也，先添加一些食材吧"}</td></tr>`;
+}
+
+// 位置筛选：冰箱里出现过的位置（带数量）+"未填位置"。一个位置都没填过时不显示
+const NO_LOCATION = "__none__";   // "未填位置"选项的值
+function renderLocationFilter() {
+  const sel = $("#food-location"), cur = sel.value;
+  const count = {};
+  let none = 0;
+  foods.forEach((f) => { if (f.location) count[f.location] = (count[f.location] || 0) + 1; else none++; });
+  const locs = Object.keys(count).sort((a, b) => a.localeCompare(b, "zh"));
+  sel.hidden = !locs.length;
+  sel.innerHTML = `<option value="">全部位置</option>` +
+    locs.map((l) => `<option value="${esc(l)}">${esc(l)}（${count[l]}）</option>`).join("") +
+    (none ? `<option value="${NO_LOCATION}">未填位置（${none}）</option>` : "");
+  sel.value = locs.includes(cur) || (cur === NO_LOCATION && none) ? cur : "";
 }
 
 foodForm.addEventListener("submit", async (e) => {
@@ -246,9 +271,11 @@ async function loadHistory() {
   buildIngredientIndex();
 }
 // 名称是记录过的就自动选上次用的种类（form 是冰箱页或补货清单页的表单）
+// 冰箱页的表单还会在位置没填时，自动填上次放的位置
 function fillCategoryFromHistory(form) {
   const h = historyMap.get(form.name.value.trim());
   if (h && [...form.category.options].some((o) => o.value === h.category)) form.category.value = h.category;
+  if (h?.location && form.location && !form.location.value.trim()) form.location.value = h.location;
   return h;
 }
 
@@ -377,6 +404,63 @@ comboList.addEventListener("mousedown", async (e) => {
 nameInput.addEventListener("blur", () => setTimeout(closeCombo, 100));
 // 直接打出记录过的完整名字（没从下拉里选）也自动选种类
 nameInput.addEventListener("input", () => fillCategoryFromHistory(foodForm));
+
+// ---------------------------------------------------------------- 位置下拉：输入过的位置 + 文字筛选
+// 和名称一样：删了食材也保留；打错的点 × 再点"删除？"，确认后删掉（两次确认）
+let locationHistory = [], locArmed = null;
+const locInput = foodForm.location, locList = $("#location-combo");
+
+async function loadLocations() {
+  locationHistory = await api("/api/history/locations");
+}
+
+function renderLocCombo() {
+  const q = locInput.value.trim();
+  const items = locationHistory.filter((l) => !q || l.name.includes(q));
+  if (!items.length) { closeLocCombo(); return; }
+  const mark = (s) => q ? esc(s).replaceAll(esc(q), `<mark>${esc(q)}</mark>`) : esc(s);
+  locList.innerHTML = `<li class="combo-group" role="presentation">记录过的位置</li>` + items.map((l) => {
+    const btn = l.name === locArmed
+      ? `<button type="button" class="combo-forget armed" data-loc-forget-confirm="${esc(l.name)}" title="再点一次确认删除">删除？</button>`
+      : `<button type="button" class="combo-forget" data-loc-forget="${esc(l.name)}" title="删除这条位置记录" aria-label="删除记录">×</button>`;
+    return `<li class="combo-item" role="option" data-loc="${esc(l.name)}">
+      <span>${mark(l.name)}</span><small>${l.use_count} 次${btn}</small></li>`;
+  }).join("");
+  locList.hidden = false;
+  locInput.setAttribute("aria-expanded", "true");
+}
+
+function closeLocCombo() {
+  locArmed = null;
+  locList.hidden = true;
+  locInput.setAttribute("aria-expanded", "false");
+}
+
+locInput.addEventListener("focus", renderLocCombo);
+locInput.addEventListener("input", () => { locArmed = null; renderLocCombo(); });
+locInput.addEventListener("blur", () => setTimeout(closeLocCombo, 100));
+locInput.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLocCombo(); });
+locList.addEventListener("mousedown", async (e) => {
+  e.preventDefault();   // 不让输入框失焦
+  const arm = e.target.closest("[data-loc-forget]");
+  if (arm) { locArmed = arm.dataset.locForget; renderLocCombo(); return; }        // 第 1 次确认
+  const del = e.target.closest("[data-loc-forget-confirm]");
+  if (del) {                                                                       // 第 2 次确认
+    const name = del.dataset.locForgetConfirm;
+    locArmed = null;
+    if (confirm(`删除位置记录「${name}」？\n（只是不再出现在建议里，冰箱里的东西不受影响）`)) {
+      try {
+        await api(`/api/history/locations/${encodeURIComponent(name)}`, { method: "DELETE" });
+        await loadLocations();
+      } catch (err) { toast("删除失败：" + err.message); }
+    }
+    locInput.focus();
+    renderLocCombo();
+    return;
+  }
+  const li = e.target.closest("[data-loc]");
+  if (li) { locInput.value = li.dataset.loc; closeLocCombo(); }
+});
 $$(".quick button").forEach((b) => b.addEventListener("click", () => {
   if (foodForm.quantity.value === SHORTAGE) setQuantity(DEFAULT_QTY);
   setNoExpiry(false);
@@ -384,13 +468,14 @@ $$(".quick button").forEach((b) => b.addEventListener("click", () => {
 }));
 $("#food-search").addEventListener("input", renderFoods);
 $("#food-category").addEventListener("change", renderFoods);
+$("#food-location").addEventListener("change", renderFoods);
 $("#food-filter").addEventListener("change", renderFoods);
 
 $("#food-list").addEventListener("click", async (e) => {
   const editId = e.target.dataset.edit, delId = e.target.dataset.del;
   if (editId) {
     const f = foods.find((x) => x.id == editId);
-    for (const k of ["id", "name", "category", "added_date", "note"]) foodForm[k].value = f[k];
+    for (const k of ["id", "name", "category", "added_date", "note", "location"]) foodForm[k].value = f[k] ?? "";
     setQuantity(f.quantity);
     setNoExpiry(!f.expiry_date);
     foodForm.expiry_date.value = f.expiry_date || addDays(f.added_date, 7);
@@ -407,12 +492,15 @@ $("#food-list").addEventListener("click", async (e) => {
     const f = foods.find((x) => x.id == id);
     const eaten = !!e.target.dataset.eaten;
     // 吃完：数量改为"缺货"，存入日期改为今天（= 加入补货清单的日期），后端会清掉保质期
-    const body = { name: f.name, category: f.category, note: f.note, added_date: eaten ? today() : f.added_date,
+    const body = { name: f.name, category: f.category, note: f.note, location: f.location || "",
+                   added_date: eaten ? today() : f.added_date,
                    expiry_date: eaten ? null : f.expiry_date, quantity: eaten ? SHORTAGE : "见底" };
     try {
       const r = await api(`/api/foods/${id}`, { method: "PUT", body: JSON.stringify(body) });
-      toast(eaten ? (r.duplicate ? `${f.name} 吃完了（补货清单里已有）` : `${f.name} 吃完了，已加入补货清单`)
-                  : `${f.name} 标记为见底`);
+      const stock = otherStock(f).length;
+      toast(eaten ? (r.stock_left ? `${f.name} 吃完了，冰箱里还有 ${r.stock_left} 份，不加入补货清单`
+                    : r.duplicate ? `${f.name} 吃完了（补货清单里已有）` : `${f.name} 吃完了，已加入补货清单`)
+                  : stock ? `${f.name} 标记为见底（还有 ${stock} 份库存，不提醒补货）` : `${f.name} 标记为见底`);
       await loadFoods();
       loadShopping();
     } catch (err) { toast("操作失败：" + err.message); }
@@ -433,6 +521,7 @@ async function loadShopping() {
   shopping = await api("/api/shopping");
   renderShopping();
   loadHistory().catch(() => {});
+  loadLocations().catch(() => {});
 }
 
 function renderShopping() {
@@ -459,9 +548,11 @@ function renderShopping() {
     : n ? `<div class="empty">没有要买的${esc(cat)}</div>`
     : `<div class="empty">补货清单是空的 👍<br><small>食材数量选"缺货"，或在上面直接添加</small></div>`;
 
-  // 冰箱里"见底"的食材，提示加入清单
+  // 冰箱里"见底"的食材，提示加入清单。同名的还有别的库存（没见底、没过期）就不提醒；同名多条只列一次
   const inList = new Set(shopping.map((s) => s.name));
-  const low = foods.filter((f) => f.quantity === "见底" && (!cat || f.category === cat));
+  const seen = new Set();
+  const low = foods.filter((f) => f.quantity === "见底" && (!cat || f.category === cat)
+    && !otherStock(f).length && !seen.has(f.name) && seen.add(f.name));
   $("#low-wrap").hidden = !low.length;
   $("#low-list").innerHTML = low.map((f) => `
     <div class="shop-item">
@@ -502,6 +593,7 @@ function restock(item) {
   const p = presets.find((p) => p.name === item.name);
   if (p) applyPreset(p);
   else { foodForm.name.value = item.name; foodForm.category.value = item.category; }
+  fillCategoryFromHistory(foodForm);   // 上次的种类和位置
   $("#food-form-title").textContent = `补货：${item.name}（保存后自动从补货清单移除）`;
   $("#food-cancel").hidden = false;
   foodForm.scrollIntoView({ behavior: "smooth" });
@@ -921,3 +1013,4 @@ loadFoods().then(loadShopping);
 loadRecipes();
 loadGroups();
 loadHistory();
+loadLocations();

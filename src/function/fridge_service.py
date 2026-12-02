@@ -62,7 +62,7 @@ class FridgeService(Base):
         其他数量 = 放进冰箱，并自动删掉补货清单里对应的条目（返回 restocked 条数）。
         每次都记进输入记录（名称 + 种类），删了食材也不会丢，下次添加时用来建议。"""
         with self.db.session() as s:
-            s.history.record(food.name, food.category)
+            self._remember(s, food)
             if food.is_shortage and (dup := s.foods.find_shortage(food.name)):
                 return {**self.to_view(dup), "duplicate": True}
             food_id = s.foods.insert(food.db_values())
@@ -76,8 +76,17 @@ class FridgeService(Base):
         return {**self.to_view(row), "restocked": restocked}
 
     def update(self, food_id: int, food: FoodIn) -> dict:
+        """修改食材。数量改成"缺货"（点"吃完"）时：
+          - 冰箱里还有同名、没过期的其他条目（还有库存）：直接删掉这一条，不加入补货清单（返回 stock_left 条数）；
+          - 补货清单里已有同名条目：合并，不重复（返回 duplicate）。"""
         with self.db.session() as s:
-            s.history.record(food.name, food.category)   # 食材不存在时整个事务回滚，这条也不会记
+            self._remember(s, food)   # 食材不存在时整个事务回滚，这条也不会记
+            if food.is_shortage and (stock := self._other_stock(s, food.name, food_id)):
+                if not s.foods.delete(food_id):
+                    raise ServiceError(ServiceError.NOT_FOUND, "食材不存在")
+                self.get_logger().info("食材 #%d %s 吃完，冰箱里还有 %d 条同名库存，不加入补货清单",
+                                       food_id, food.name, len(stock))
+                return {"id": food_id, "name": food.name, "deleted": True, "stock_left": len(stock)}
             if food.is_shortage and (dup := s.foods.find_shortage(food.name, exclude_id=food_id)):
                 # 吃完了：补货清单里已有同名条目就合并（删掉这一条），不重复
                 if not s.foods.delete(food_id):
@@ -98,6 +107,18 @@ class FridgeService(Base):
                 raise ServiceError(ServiceError.NOT_FOUND, "食材不存在")
             s.foods.delete(food_id)
         self.get_logger().info("删除食材 #%d %s", food_id, row["name"])
+
+    @staticmethod
+    def _remember(s: Session, food: FoodIn) -> None:
+        """记进输入记录：名称（带种类、位置）和位置，删了食材也不会丢，下次添加时用来建议。"""
+        s.history.record(food.name, food.category, food.location)
+        if food.location:
+            s.locations.record(food.location)
+
+    def _other_stock(self, s: Session, name: str, exclude_id: int) -> list[dict]:
+        """冰箱里同名的其他可用库存：不是缺货、没过期（见底的也算，还能用）。"""
+        return [f for f in map(self.to_view, s.foods.list_in_fridge())
+                if f["name"] == name and f["id"] != exclude_id and f["status"] != "expired"]
 
     @classmethod
     def _clear_shortage(cls, s: Session, name: str, keep_id: int | None = None) -> int:
